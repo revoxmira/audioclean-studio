@@ -1,6 +1,7 @@
 // noise.js — Reducción de ruido espectral real (STFT + sustracción espectral)
 // y dereverberación experimental por puerta espectral.
-// NO es RNNoise: RNNoise no está integrado en esta versión (ver README.md).
+// La reducción neuronal (RNNoise) vive en js/rnnoise.js y se ofrece como
+// alternativa en la misma sección de la interfaz.
 // Todo el procesamiento es local, en el navegador.
 
 export function hannWindow(size) {

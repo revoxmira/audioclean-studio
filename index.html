@@ -77,7 +77,6 @@
     <section class="card">
       <h2>4. Reducción de ruido</h2>
       <p class="note">Reducción espectral real (STFT): estima el ruido de los primeros 0,5 s y lo resta por bandas. Se procesa por bloques para no bloquear la interfaz.</p>
-      <p class="warning">RNNoise no está integrado en esta versión. Esta reducción es espectral, no neuronal. Ver README.md.</p>
       <div class="control">
         <label>Intensidad <output data-value-for="noiseIntensity">50 %</output></label>
         <input type="range" min="0" max="1" step="0.05" value="0.5" data-setting="noiseIntensity">
@@ -88,6 +87,18 @@
       </div>
       <progress id="noiseProgress" max="100" value="0"></progress>
       <p class="status" id="noiseStatus"></p>
+      <h3>RNNoise (neuronal)</h3>
+      <p class="note">Red neuronal real de Xiph.Org (RNNoise, modelo 0.2) en WebAssembly, incluida en el proyecto: funciona sin conexión. Trabaja en mono a 48 kHz y está entrenada para voz, no para música. Mezcla al 100 % recomendada; mezclas parciales pueden producir un leve eco por la latencia del modelo (~10–20 ms).</p>
+      <div class="control">
+        <label>Mezcla RNNoise <output data-value-for="rnnoiseMix">100 %</output></label>
+        <input type="range" min="0" max="1" step="0.05" value="1" data-setting="rnnoiseMix">
+      </div>
+      <div class="row">
+        <button type="button" id="btnRnnoise">Reducir ruido con RNNoise (neuronal)</button>
+        <button type="button" class="secondary" id="rnnoiseCancel" disabled>Cancelar</button>
+      </div>
+      <progress id="rnnoiseProgress" max="100" value="0"></progress>
+      <p class="status" id="rnnoiseStatus"></p>
     </section>
 
     <section class="card">
@@ -256,7 +267,7 @@
 </main>
 <footer>
   AudioClean Studio · Procesamiento 100 % local · Sin cuentas, sin publicidad, sin telemetría.<br>
-  RNNoise y dereverberación neuronal no están integrados en esta versión. Ver README.md.
+  RNNoise integrado (neuronal, mono a 48 kHz). La dereverberación neuronal no está integrada en esta versión. Ver README.md.
 </footer>
 <script type="module" src="js/app.js"></script>
 </body>

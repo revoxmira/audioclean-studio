@@ -10,7 +10,7 @@ export const DEFAULT_SETTINGS = {
   compThreshold: -24, compRatio: 3, compAttack: 0.01, compRelease: 0.2, compKnee: 12, makeup: 0,
   limiterCeiling: -1, limiterThreshold: -3,
   gateThreshold: -60, gateRange: 40, gateAttack: 0.005, gateRelease: 0.2,
-  noiseIntensity: 0.5, dereverbIntensity: 0.5,
+  noiseIntensity: 0.5, dereverbIntensity: 0.5, rnnoiseMix: 1,
   targetLufs: -16,
 };
 

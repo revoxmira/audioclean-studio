@@ -3,6 +3,7 @@
 // lamejs (CDN) para exportar a MP3.
 
 import { processNoiseReduction, processDereverb } from './noise.js';
+import { processRnnoise, mixToMono, rnnoiseSupported } from './rnnoise.js';
 import { analyseBuffer, integratedLufs, momentaryLufs, shortTermLufs, LOUDNESS_TARGETS, db } from './analysis.js';
 import { buildChain, initGateWorklet, renderProcessed, normaliseBuffer, cloneBuffer, gateWorkletAvailable } from './dsp.js';
 import { DEFAULT_SETTINGS, BUILTIN_PRESETS, allPresets, loadCustomPresets, saveCustomPreset, deleteCustomPreset, renameCustomPreset } from './presets.js';
@@ -24,6 +25,7 @@ let playOffset = 0;
 let playing = false;
 let noiseCancel = { cancelled: false };
 let dereverbCancel = { cancelled: false };
+let rnnoiseCancel = { cancelled: false };
 let renderToken = 0;
 let mediaRecorder = null;
 let recChunks = [];
@@ -278,7 +280,7 @@ function formatSettingValue(key, v) {
   if (['compAttack','compRelease','gateAttack','gateRelease'].includes(key)) return `${Math.round(v * 1000)} ms`;
   if (key === 'compKnee') return `${v.toFixed(0)} dB`;
   if (key === 'gateRange') return `${v.toFixed(0)} dB`;
-  if (['noiseIntensity','dereverbIntensity','deesserAmount'].includes(key)) return `${Math.round(v * 100)} %`;
+  if (['noiseIntensity','dereverbIntensity','deesserAmount','rnnoiseMix'].includes(key)) return `${Math.round(v * 100)} %`;
   if (['eq1Q','eq2Q','eq3Q'].includes(key)) return v.toFixed(1);
   return String(v);
 }
@@ -303,7 +305,7 @@ function analyseAuto() {
   const issues = [];
   const suggested = { ...settings };
   if (s.noiseFloorDb > -50) {
-    issues.push(`Ruido de fondo alto (${fmtDb(s.noiseFloorDb)} en los primeros 0,5 s). Se sugiere reducción de ruido espectral.`);
+    issues.push(`Ruido de fondo alto (${fmtDb(s.noiseFloorDb)} en los primeros 0,5 s). Se sugiere reducción de ruido: RNNoise (neuronal) o espectral.`);
     suggested.noiseIntensity = 0.7;
   } else {
     issues.push(`Ruido de fondo aceptable (${fmtDb(s.noiseFloorDb)}).`);
@@ -369,6 +371,42 @@ async function runOfflineStep(kind) {
     workingBuffer = out;
     await renderFinal();
     setStatus(statusEl, isNoise ? 'Ruido reducido. Puedes deshacerlo con «Restablecer».' : 'Reverberación reducida (método experimental). Puedes deshacerlo con «Restablecer».');
+  } catch (e) {
+    setStatus(statusEl, e.message === 'cancelled' ? 'Operación cancelada.' : `Error: ${e.message}`);
+  } finally {
+    cancelBtn.disabled = true;
+    progressEl.value = 0;
+  }
+}
+
+// ---------- RNNoise offline (neuronal, mono a 48 kHz) ----------
+async function runRnnoise() {
+  if (!workingBuffer) { alert('Primero importa o graba un audio.'); return; }
+  if (!rnnoiseSupported()) { setStatus($('rnnoiseStatus'), 'Este navegador no soporta WebAssembly, necesario para RNNoise.'); return; }
+  rnnoiseCancel.cancelled = false;
+  const progressEl = $('rnnoiseProgress');
+  const statusEl = $('rnnoiseStatus');
+  const cancelBtn = $('rnnoiseCancel');
+  cancelBtn.disabled = false;
+  setStatus(statusEl, 'Cargando RNNoise…');
+  try {
+    const ctx = ensureCtx();
+    // RNNoise trabaja en mono: se mezclan los canales, se procesa y el
+    // resultado se duplica en todos los canales.
+    const channels = [];
+    for (let c = 0; c < workingBuffer.numberOfChannels; c++) channels.push(workingBuffer.getChannelData(c));
+    const mono = mixToMono(channels);
+    const processed = await processRnnoise(mono, workingBuffer.sampleRate, {
+      mix: settings.rnnoiseMix,
+      onProgress: (p) => { progressEl.value = p * 100; },
+      cancel: rnnoiseCancel,
+    });
+    setStatus(statusEl, 'Aplicando resultado…');
+    const out = cloneBuffer(ctx, workingBuffer);
+    for (let c = 0; c < out.numberOfChannels; c++) out.getChannelData(c).set(processed);
+    workingBuffer = out;
+    await renderFinal();
+    setStatus(statusEl, 'Ruido reducido con RNNoise (neuronal, mono a 48 kHz). Puedes deshacerlo con «Restablecer».');
   } catch (e) {
     setStatus(statusEl, e.message === 'cancelled' ? 'Operación cancelada.' : `Error: ${e.message}`);
   } finally {
@@ -512,6 +550,8 @@ function init() {
   // Ruido / dereverb
   $('btnNoise').addEventListener('click', () => runOfflineStep('noise'));
   $('noiseCancel').addEventListener('click', () => { noiseCancel.cancelled = true; });
+  $('btnRnnoise').addEventListener('click', runRnnoise);
+  $('rnnoiseCancel').addEventListener('click', () => { rnnoiseCancel.cancelled = true; });
   $('btnDereverb').addEventListener('click', () => runOfflineStep('dereverb'));
   $('dereverbCancel').addEventListener('click', () => { dereverbCancel.cancelled = true; });
 

@@ -9,6 +9,7 @@ Estudio virtual de limpieza, restauración y procesamiento inteligente de audio 
 - **Importación**: arrastrar y soltar o selector de archivos. WAV, MP3, M4A y FLAC mediante `decodeAudioData` del navegador. Muestra nombre, duración, frecuencia de muestreo, canales, tamaño, pico, RMS y LUFS aproximado.
 - **Cadena DSP real con Web Audio API**: filtro pasa-altos, pasa-bajos, ecualizador paramétrico de 3 bandas, de-esser, compresor (umbral, ratio, ataque, liberación, knee, makeup, medidor de reducción de ganancia), limitador y puerta de ruido real (AudioWorklet en tiempo real y envolvente en el render offline). Todo audible en tiempo real y aplicado también en el render offline.
 - **Reducción de ruido espectral real**: STFT con FFT radix-2 escrita en el proyecto, perfil de ruido estimado de los primeros 0,5 s, sustracción espectral con puerta y reconstrucción por overlap-add. Se procesa por bloques, con progreso y cancelación.
+- **RNNoise neuronal real**: la red neuronal de Xiph.Org (modelo 0.2) compilada a WebAssembly (build de Jitsi, `@jitsi/rnnoise-wasm` 0.2.1) e incluida en el repositorio (`js/rnnoise/rnnoise-sync.js`, con el wasm incrustado), así que funciona sin conexión. Mezcla a mono, remuestrea a 48 kHz, procesa en tramas de 480 muestras (10 ms) y devuelve el audio a su frecuencia original. Con control de mezcla, progreso y cancelación. Límites: mono, 48 kHz, entrenada para voz (no para música), latencia de unos 10–20 ms y remuestreo por interpolación lineal.
 - **Dereverberación experimental**: puerta espectral que atenúa las colas de reverberación. Método modesto y limitado.
 - **Auto Voice Restore**: analiza ruido de fondo, exceso de graves, sibilancias, clipping y rango dinámico, presenta un informe y propone ajustes que el usuario puede aceptar o modificar.
 - **Análisis de sonoridad**: LUFS integrado, momentáneo y a corto plazo (aproximados, con ponderación K aproximada), True Peak estimado, RMS, pico y detección de clipping. Perfiles orientativos: podcast, locución, vídeo, radio y archivos de voz.
@@ -20,7 +21,7 @@ Estudio virtual de limpieza, restauración y procesamiento inteligente de audio 
 
 ## Qué NO hace (honestamente)
 
-- **RNNoise no está integrado** en esta versión. La reducción de ruido es espectral (STFT), no neuronal. Integrar RNNoise mediante WebAssembly es trabajo pendiente y está documentado como tal.
+- **No hay reducción de ruido neuronal en tiempo real para el micrófono**. RNNoise está integrado en el procesado offline de archivos y grabaciones; la vía en directo con AudioWorklet no está cableada en esta versión.
 - **No hay dereverberación neuronal**. El módulo actual es una puerta espectral experimental.
 - **No hay FFmpeg WebAssembly**. La importación usa `decodeAudioData` del navegador; los formatos dependen de lo que soporte cada navegador.
 - **El MP3 necesita conexión** para cargar lamejs desde el CDN. Sin conexión, la exportación a MP3 muestra un error claro. El WAV funciona siempre, sin conexión.
@@ -73,6 +74,12 @@ js/
   gate-processor.js AudioWorklet de la puerta de ruido en tiempo real
   noise.js          FFT radix-2, STFT, reducción de ruido espectral,
                     dereverberación experimental
+  rnnoise.js        RNNoise neuronal (WebAssembly): carga del módulo,
+                    remuestreo a 48 kHz mono, tramas de 480 muestras,
+                    mezcla seco/procesado, progreso y cancelación
+  rnnoise/          Build de RNNoise incluido en el repo
+                    (rnnoise-sync.js, wasm incrustado) + licencias
+                    (NOTICES.md, LICENSE-Jitsi-Apache-2.0.txt)
   analysis.js       Pico, RMS, LUFS aproximado, True Peak, clipping,
                     análisis de la grabación, perfiles de sonoridad
   export.js         Codificador WAV (16/24/32 bits), MP3 con lamejs
@@ -85,6 +92,8 @@ Optimizado para Chrome, Edge, Firefox y Safari; iPhone, iPad y Android. La inter
 
 ## Licencias de terceros
 
+- **RNNoise** (Xiph.Org Foundation, Jean-Marc Valin, Mozilla): red neuronal de supresión de ruido, licencia BSD de 3 cláusulas. El texto completo está en `js/rnnoise/NOTICES.md`.
+- **@jitsi/rnnoise-wasm 0.2.1** (Jitsi): compilación WebAssembly de RNNoise (modelo 0.2, archivo único con el wasm incrustado), licencia Apache 2.0. El texto completo está en `js/rnnoise/LICENSE-Jitsi-Apache-2.0.txt`. El build compila el código exacto de https://github.com/xiph/rnnoise (ver su `build.sh`: el submódulo `rnnoise` apunta a ese repositorio). El wasm incrustado se comprobó al integrarlo: 1 440 118 bytes, magia `\0asm`, versión 1. No se carga nada de RNNoise desde un CDN en tiempo de ejecución.
 - **lamejs** (solo se carga si se exporta a MP3): librería de codificación MP3 basada en LAME, licencia LGPL. Se carga desde el CDN de jsDelivr (`https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js`). No se incluye en el repositorio.
 - El resto del código (FFT, STFT, DSP, codificador WAV, análisis) es original de este proyecto.
 
@@ -92,7 +101,7 @@ Optimizado para Chrome, Edge, Firefox y Safari; iPhone, iPad y Android. La inter
 
 - Fase 1 (esta versión): interfaz, importación, reproducción, formas de onda, analizador y medidores.
 - Fase 2 (esta versión): ecualizador, compresor, limitador, puerta, de-esser, normalización y DSP real.
-- Fase 3 (pendiente): integración real de RNNoise por WebAssembly.
+- Fase 3 (esta versión): integración real de RNNoise por WebAssembly (offline, mono a 48 kHz, modelo 0.2 incluido en el repo).
 - Fase 4 (pendiente): dereverberación real (modelo neuronal o algoritmo avanzado).
 - Fase 5 (esta versión, básica): Auto Voice Restore con informe y ajustes sugeridos.
 - Fase 6 (esta versión): grabación, comparación A/B y exportación.
