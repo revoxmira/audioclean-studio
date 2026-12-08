@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AudioClean Studio — Limpieza y restauración de audio en local</title>
+<meta name="description" content="AudioClean Studio: limpia grabaciones, reduce ruido y reverberación, ecualiza y exporta. Todo el procesamiento es local, en tu dispositivo.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <div>
+    <h1>AudioClean <span>Studio</span></h1>
+    <p>Estudio virtual de limpieza y restauración de audio y voz</p>
+  </div>
+  <div class="privacy-badge">🔒 PROCESAMIENTO LOCAL: TUS GRABACIONES NO SALEN DE ESTE DISPOSITIVO</div>
+</header>
+<main>
+
+  <section class="card" id="importCard">
+    <h2>1. Importar audio</h2>
+    <p class="note">Arrastra un archivo o elige uno desde tu dispositivo. Formatos: WAV, MP3, M4A y FLAC (según el navegador). Todo se decodifica en local.</p>
+    <div class="dropzone" id="dropZone" role="button" tabindex="0">
+      Arrastra aquí tu archivo de audio o pulsa para elegirlo
+      <div class="row" style="justify-content:center">
+        <button type="button" id="btnImport">Elegir archivo de audio</button>
+      </div>
+    </div>
+    <input type="file" id="fileInput" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg,.aac">
+    <div class="fileinfo" id="fileInfo">Sin archivo cargado.</div>
+  </section>
+
+  <section class="card">
+    <h2>2. Reproducción y comparación A/B</h2>
+    <div class="transport">
+      <button type="button" id="btnPlayOrig">▶ Reproducir original</button>
+      <button type="button" id="btnPlayProc">▶ Reproducir procesado</button>
+      <button type="button" class="secondary" id="btnStop">■ Parar</button>
+      <button type="button" class="secondary" id="abToggle">Cambiar A/B</button>
+      <span id="abLabel">Escuchando: ORIGINAL</span>
+      <span id="timeDisplay">0:00</span>
+    </div>
+    <div class="row">
+      <label for="seekRange">Posición</label>
+      <input type="range" id="seekRange" min="0" max="100" value="0" step="0.1">
+    </div>
+    <p class="wave-label">Original</p>
+    <canvas class="wave" id="waveOrig"></canvas>
+    <p class="wave-label">Procesado</p>
+    <canvas class="wave" id="waveProc"></canvas>
+    <div class="row">
+      <button type="button" class="secondary" id="btnRender">Actualizar procesado</button>
+      <button type="button" class="secondary" id="btnReset">Restablecer (quitar ruido y dereverb)</button>
+      <span class="status" id="renderStatus"></span>
+    </div>
+    <h3>Analizador de frecuencias y medidores</h3>
+    <canvas class="analyser" id="analyserCanvas"></canvas>
+    <div class="meters">
+      <div class="meter-row"><span>Pico</span><div class="meter-track"><div class="meter-fill" id="meterPeak"></div></div><span id="meterPeakVal">−∞ dB</span></div>
+      <div class="meter-row"><span>RMS</span><div class="meter-track"><div class="meter-fill" id="meterRms"></div></div><span id="meterRmsVal">−∞ dB</span></div>
+      <div class="meter-row"><span>Red. ganancia</span><div class="meter-track"><div class="meter-fill gr" id="meterGr"></div></div><span id="meterGrVal">0,0 dB</span></div>
+    </div>
+    <p class="note">Recorte (clipping) <span class="clip-led" id="clipLed"></span> <span id="lufsLive"></span></p>
+  </section>
+
+  <section class="card">
+    <h2>3. Auto Voice Restore (modo automático)</h2>
+    <p class="note">Analiza la grabación, detecta problemas y propone ajustes. Tú decides si los aplicas.</p>
+    <div class="row">
+      <button type="button" id="btnAnalyse">Analizar la grabación</button>
+      <button type="button" class="secondary" id="btnApplyAuto" disabled>Aplicar ajustes sugeridos</button>
+    </div>
+    <div class="report" id="autoReport"></div>
+  </section>
+
+  <div class="grid2">
+    <section class="card">
+      <h2>4. Reducción de ruido</h2>
+      <p class="note">Reducción espectral real (STFT): estima el ruido de los primeros 0,5 s y lo resta por bandas. Se procesa por bloques para no bloquear la interfaz.</p>
+      <p class="warning">RNNoise no está integrado en esta versión. Esta reducción es espectral, no neuronal. Ver README.md.</p>
+      <div class="control">
+        <label>Intensidad <output data-value-for="noiseIntensity">50 %</output></label>
+        <input type="range" min="0" max="1" step="0.05" value="0.5" data-setting="noiseIntensity">
+      </div>
+      <div class="row">
+        <button type="button" id="btnNoise">Reducir ruido</button>
+        <button type="button" class="secondary" id="noiseCancel" disabled>Cancelar</button>
+      </div>
+      <progress id="noiseProgress" max="100" value="0"></progress>
+      <p class="status" id="noiseStatus"></p>
+    </section>
+
+    <section class="card">
+      <h2>5. Reducción de eco y reverberación</h2>
+      <p class="note">Puerta espectral que atenúa las colas de reverberación y realza los transitorios.</p>
+      <p class="warning">Método experimental y limitado. No es un modelo neuronal de dereverberación.</p>
+      <div class="control">
+        <label>Intensidad <output data-value-for="dereverbIntensity">50 %</output></label>
+        <input type="range" min="0" max="1" step="0.05" value="0.5" data-setting="dereverbIntensity">
+      </div>
+      <div class="row">
+        <button type="button" id="btnDereverb">Reducir reverberación</button>
+        <button type="button" class="secondary" id="dereverbCancel" disabled>Cancelar</button>
+      </div>
+      <progress id="dereverbProgress" max="100" value="0"></progress>
+      <p class="status" id="dereverbStatus"></p>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>6. Ecualizador profesional</h2>
+    <div class="controls">
+      <div class="control"><label>Filtro pasa-altos <output data-value-for="hpf">80 Hz</output></label><input type="range" min="20" max="500" step="5" value="80" data-setting="hpf"></div>
+      <div class="control"><label>Filtro pasa-bajos <output data-value-for="lpf">18,0 kHz</output></label><input type="range" min="3000" max="20000" step="100" value="18000" data-setting="lpf"></div>
+      <div class="control"><label>Banda 1: frecuencia <output data-value-for="eq1Freq">120 Hz</output></label><input type="range" min="40" max="1000" step="5" value="120" data-setting="eq1Freq"></div>
+      <div class="control"><label>Banda 1: ganancia <output data-value-for="eq1Gain">0,0 dB</output></label><input type="range" min="-15" max="15" step="0.5" value="0" data-setting="eq1Gain"></div>
+      <div class="control"><label>Banda 1: Q <output data-value-for="eq1Q">1,0</output></label><input type="range" min="0.3" max="8" step="0.1" value="1" data-setting="eq1Q"></div>
+      <div class="control"><label>Banda 2: frecuencia <output data-value-for="eq2Freq">1,0 kHz</output></label><input type="range" min="200" max="8000" step="10" value="1000" data-setting="eq2Freq"></div>
+      <div class="control"><label>Banda 2: ganancia <output data-value-for="eq2Gain">0,0 dB</output></label><input type="range" min="-15" max="15" step="0.5" value="0" data-setting="eq2Gain"></div>
+      <div class="control"><label>Banda 2: Q <output data-value-for="eq2Q">1,0</output></label><input type="range" min="0.3" max="8" step="0.1" value="1" data-setting="eq2Q"></div>
+      <div class="control"><label>Banda 3: frecuencia <output data-value-for="eq3Freq">6,0 kHz</output></label><input type="range" min="1000" max="16000" step="10" value="6000" data-setting="eq3Freq"></div>
+      <div class="control"><label>Banda 3: ganancia <output data-value-for="eq3Gain">0,0 dB</output></label><input type="range" min="-15" max="15" step="0.5" value="0" data-setting="eq3Gain"></div>
+      <div class="control"><label>Banda 3: Q <output data-value-for="eq3Q">1,0</output></label><input type="range" min="0.3" max="8" step="0.1" value="1" data-setting="eq3Q"></div>
+    </div>
+    <h3>De-esser</h3>
+    <div class="controls">
+      <div class="control"><label>Frecuencia <output data-value-for="deesserFreq">6,5 kHz</output></label><input type="range" min="3000" max="10000" step="50" value="6500" data-setting="deesserFreq"></div>
+      <div class="control"><label>Intensidad <output data-value-for="deesserAmount">0 %</output></label><input type="range" min="0" max="1" step="0.05" value="0" data-setting="deesserAmount"></div>
+      <div class="control"><label>Umbral <output data-value-for="deesserThreshold">-20 dB</output></label><input type="range" min="-40" max="0" step="1" value="-20" data-setting="deesserThreshold"></div>
+    </div>
+    <p class="note">El de-esser aplica un corte en la frecuencia de sibilancia, proporcional a la intensidad. El umbral se guarda con el preset; el corte se aplica de forma continua en esta versión.</p>
+  </section>
+
+  <section class="card">
+    <h2>7. Procesador dinámico</h2>
+    <h3>Compresor</h3>
+    <div class="controls">
+      <div class="control"><label>Umbral <output data-value-for="compThreshold">-24 dB</output></label><input type="range" min="-60" max="0" step="1" value="-24" data-setting="compThreshold"></div>
+      <div class="control"><label>Ratio <output data-value-for="compRatio">3,0:1</output></label><input type="range" min="1" max="20" step="0.5" value="3" data-setting="compRatio"></div>
+      <div class="control"><label>Ataque <output data-value-for="compAttack">10 ms</output></label><input type="range" min="0.001" max="0.1" step="0.001" value="0.01" data-setting="compAttack"></div>
+      <div class="control"><label>Liberación <output data-value-for="compRelease">200 ms</output></label><input type="range" min="0.02" max="1" step="0.01" value="0.2" data-setting="compRelease"></div>
+      <div class="control"><label>Knee <output data-value-for="compKnee">12 dB</output></label><input type="range" min="0" max="40" step="1" value="12" data-setting="compKnee"></div>
+      <div class="control"><label>Ganancia de maquillaje <output data-value-for="makeup">0,0 dB</output></label><input type="range" min="0" max="24" step="0.5" value="0" data-setting="makeup"></div>
+    </div>
+    <h3>Limitador</h3>
+    <div class="controls">
+      <div class="control"><label>Techo <output data-value-for="limiterCeiling">-1 dB</output></label><input type="range" min="-12" max="0" step="0.5" value="-1" data-setting="limiterCeiling"></div>
+      <div class="control"><label>Umbral <output data-value-for="limiterThreshold">-3 dB</output></label><input type="range" min="-24" max="0" step="0.5" value="-3" data-setting="limiterThreshold"></div>
+    </div>
+    <h3>Puerta de ruido</h3>
+    <p class="note" id="gateNote">Puerta real con AudioWorklet en tiempo real y con envolvente en el render offline.</p>
+    <div class="controls">
+      <div class="control"><label>Umbral <output data-value-for="gateThreshold">-60 dB</output></label><input type="range" min="-100" max="0" step="1" value="-60" data-setting="gateThreshold"></div>
+      <div class="control"><label>Rango <output data-value-for="gateRange">40 dB</output></label><input type="range" min="0" max="80" step="1" value="40" data-setting="gateRange"></div>
+      <div class="control"><label>Ataque <output data-value-for="gateAttack">5 ms</output></label><input type="range" min="0.001" max="0.1" step="0.001" value="0.005" data-setting="gateAttack"></div>
+      <div class="control"><label>Liberación <output data-value-for="gateRelease">200 ms</output></label><input type="range" min="0.01" max="1" step="0.01" value="0.2" data-setting="gateRelease"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>8. Análisis de sonoridad</h2>
+    <p class="note">Los valores LUFS son aproximados (ponderación K aproximada). No sustituyen a un medidor BS.1770 certificado.</p>
+    <div class="row">
+      <label for="targetProfile">Perfil objetivo</label>
+      <select id="targetProfile" style="width:auto">
+        <option value="podcast">Podcast (−16 LUFS)</option>
+        <option value="locucion" selected>Locución (−16 LUFS)</option>
+        <option value="video">Vídeo (−14 LUFS)</option>
+        <option value="radio">Radio (−16 LUFS)</option>
+        <option value="voz">Archivos de voz (−19 LUFS)</option>
+      </select>
+      <label for="normMode">Normalización</label>
+      <select id="normMode" style="width:auto">
+        <option value="peak">Pico a −1 dB</option>
+        <option value="loudness">Sonoridad aprox. al objetivo</option>
+      </select>
+      <button type="button" id="btnNormalise">Normalizar procesado</button>
+      <button type="button" class="secondary" id="btnAnalyseLoudness">Analizar sonoridad</button>
+    </div>
+    <div class="fileinfo" id="loudnessResults">Sin análisis todavía.</div>
+  </section>
+
+  <section class="card">
+    <h2>9. Grabación directa</h2>
+    <p class="note">Graba desde el micrófono y la grabación se carga en el editor. Usa auriculares si activas la monitorización para evitar realimentación.</p>
+    <div class="row">
+      <label for="micSelect">Micrófono</label>
+      <select id="micSelect" style="width:auto;min-width:220px"><option value="">Micrófono predeterminado</option></select>
+      <label><input type="checkbox" id="monitorToggle"> Monitorización</label>
+    </div>
+    <div class="row">
+      <button type="button" id="btnRecStart">● Grabar</button>
+      <button type="button" class="secondary" id="btnRecPause" disabled>Pausa</button>
+      <button type="button" class="secondary" id="btnRecStop" disabled>Detener</button>
+    </div>
+    <p class="status" id="recStatus"></p>
+  </section>
+
+  <section class="card">
+    <h2>10. Presets profesionales</h2>
+    <div class="row">
+      <select id="presetSelect" style="width:auto;min-width:220px"></select>
+      <button type="button" id="btnPresetApply">Aplicar</button>
+    </div>
+    <div class="row">
+      <input type="text" id="presetName" placeholder="Nombre del preset personalizado" style="max-width:280px">
+      <button type="button" class="secondary" id="btnPresetSave">Guardar como preset</button>
+      <button type="button" class="secondary" id="btnPresetDuplicate">Duplicar</button>
+      <button type="button" class="secondary" id="btnPresetRename">Renombrar</button>
+      <button type="button" class="danger" id="btnPresetDelete">Eliminar</button>
+    </div>
+    <p class="note">Los presets personalizados se guardan en este dispositivo (localStorage). Los integrados no se pueden renombrar ni eliminar.</p>
+  </section>
+
+  <section class="card">
+    <h2>11. Exportación</h2>
+    <div class="row">
+      <label for="exportFormat">Formato</label>
+      <select id="exportFormat" style="width:auto">
+        <option value="wav">WAV</option>
+        <option value="mp3">MP3</option>
+      </select>
+      <span id="wavOptions">
+        <label for="exportBits">Bits</label>
+        <select id="exportBits" style="width:auto">
+          <option value="16" selected>16 bits</option>
+          <option value="24">24 bits</option>
+          <option value="32">32 bits float</option>
+        </select>
+      </span>
+      <span id="mp3Options" style="display:none">
+        <label for="exportBitrate">Calidad</label>
+        <select id="exportBitrate" style="width:auto">
+          <option value="128">128 kbps</option>
+          <option value="192" selected>192 kbps</option>
+          <option value="320">320 kbps</option>
+        </select>
+      </span>
+      <label for="exportRate">Frecuencia</label>
+      <select id="exportRate" style="width:auto">
+        <option value="44100">44 100 Hz</option>
+        <option value="48000" selected>48 000 Hz</option>
+        <option value="22050">22 050 Hz</option>
+      </select>
+      <label for="exportChannels">Canales</label>
+      <select id="exportChannels" style="width:auto">
+        <option value="1">Mono</option>
+        <option value="2" selected>Estéreo</option>
+      </select>
+      <button type="button" id="btnExport">Exportar audio procesado</button>
+    </div>
+    <p class="note">El MP3 usa lamejs desde un CDN: necesita conexión para cargar la librería; la codificación se hace en local. Sin conexión, el MP3 no está disponible y se muestra el error.</p>
+    <p class="status" id="exportStatus"></p>
+  </section>
+
+</main>
+<footer>
+  AudioClean Studio · Procesamiento 100 % local · Sin cuentas, sin publicidad, sin telemetría.<br>
+  RNNoise y dereverberación neuronal no están integrados en esta versión. Ver README.md.
+</footer>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
