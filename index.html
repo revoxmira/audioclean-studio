@@ -193,16 +193,28 @@
 
   <section class="card">
     <h2>9. Grabación directa</h2>
-    <p class="note">Graba desde el micrófono y la grabación se carga en el editor. Usa auriculares si activas la monitorización para evitar realimentación.</p>
+    <p class="note">Graba desde el micrófono y la toma se carga en el editor. La toma guarda la señal procesada: si RNNoise en directo está activo, la grabación ya sale limpia de ruido.</p>
     <div class="row">
       <label for="micSelect">Micrófono</label>
       <select id="micSelect" style="width:auto;min-width:220px"><option value="">Micrófono predeterminado</option></select>
-      <label><input type="checkbox" id="monitorToggle"> Monitorización</label>
+      <label><input type="checkbox" id="liveRnnoiseToggle" checked> RNNoise en directo</label>
+      <span class="status" id="liveRnnoiseState" style="margin-top:0"></span>
     </div>
+    <p class="note">La reducción de ruido neuronal se aplica en directo a la señal del micrófono. Con el interruptor apagado, la señal pasa sin procesar. Latencia aproximada: 100 ms.</p>
+    <div class="row">
+      <label><input type="checkbox" id="monitorToggle"> Monitorización (escucha de control)</label>
+    </div>
+    <p class="note">Monitorización apagada por defecto: actívala solo con auriculares, porque con altavoces puede acoplarse.</p>
+    <div class="meters">
+      <div class="meter-row"><span>Entrada</span><div class="meter-track"><div class="meter-fill" id="liveMeterIn"></div></div><span id="liveMeterInVal">−∞ dB</span></div>
+      <div class="meter-row"><span>Salida</span><div class="meter-track"><div class="meter-fill" id="liveMeterOut"></div></div><span id="liveMeterOutVal">−∞ dB</span></div>
+    </div>
+    <p class="note">Voz detectada (RNNoise) <span class="clip-led vad-led" id="liveVadLed"></span> <span id="liveVadText">—</span></p>
     <div class="row">
       <button type="button" id="btnRecStart">● Grabar</button>
       <button type="button" class="secondary" id="btnRecPause" disabled>Pausa</button>
       <button type="button" class="secondary" id="btnRecStop" disabled>Detener</button>
+      <button type="button" id="btnUseTake" style="display:none">Usar esta toma</button>
     </div>
     <p class="status" id="recStatus"></p>
   </section>
@@ -267,7 +279,7 @@
 </main>
 <footer>
   AudioClean Studio · Procesamiento 100 % local · Sin cuentas, sin publicidad, sin telemetría.<br>
-  RNNoise integrado (neuronal, mono a 48 kHz). La dereverberación neuronal no está integrada en esta versión. Ver README.md.
+  RNNoise integrado (neuronal, mono a 48 kHz), también en directo con el micrófono. La dereverberación neuronal no está integrada en esta versión. Ver README.md.
 </footer>
 <script type="module" src="js/app.js"></script>
 </body>

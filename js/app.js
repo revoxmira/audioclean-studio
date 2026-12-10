@@ -4,6 +4,7 @@
 
 import { processNoiseReduction, processDereverb } from './noise.js';
 import { processRnnoise, mixToMono, rnnoiseSupported } from './rnnoise.js';
+import { LiveMic } from './live-mic.js';
 import { analyseBuffer, integratedLufs, momentaryLufs, shortTermLufs, LOUDNESS_TARGETS, db } from './analysis.js';
 import { buildChain, initGateWorklet, renderProcessed, normaliseBuffer, cloneBuffer, gateWorkletAvailable } from './dsp.js';
 import { DEFAULT_SETTINGS, BUILTIN_PRESETS, allPresets, loadCustomPresets, saveCustomPreset, deleteCustomPreset, renameCustomPreset } from './presets.js';
@@ -27,9 +28,9 @@ let noiseCancel = { cancelled: false };
 let dereverbCancel = { cancelled: false };
 let rnnoiseCancel = { cancelled: false };
 let renderToken = 0;
-let mediaRecorder = null;
-let recChunks = [];
-let recStream = null;
+let liveMic = null;       // sesión de micrófono en directo (RNNoise live)
+let liveTake = null;      // AudioBuffer con la toma procesada, pendiente de usar
+let liveRecPaused = false;
 let rafId = null;
 
 function fmtTime(s) {
@@ -220,17 +221,23 @@ async function loadAudioFile(file) {
   try {
     const arrayBuffer = await file.arrayBuffer();
     const decoded = await ctx.decodeAudioData(arrayBuffer);
-    originalBuffer = decoded;
-    workingBuffer = cloneBuffer(ctx, decoded);
-    processedBuffer = null;
-    playOffset = 0; stopPlayback();
-    showFileInfo(decoded, file);
-    await renderFinal();
-    drawWaveforms();
+    await loadDecodedBuffer(decoded, file.name, file.size);
     setStatus($('renderStatus'), 'Audio cargado y procesado con los ajustes actuales.');
   } catch (e) {
     setStatus($('fileInfo'), `No se pudo decodificar el archivo: ${e.message}. Prueba con WAV, MP3, M4A o FLAC.`);
   }
+}
+
+// Carga un AudioBuffer ya decodificado en el editor (lo usan tanto la
+// importación de archivos como la toma de micrófono en directo).
+async function loadDecodedBuffer(buffer, name, size) {
+  originalBuffer = buffer;
+  workingBuffer = cloneBuffer(ensureCtx(), buffer);
+  processedBuffer = null;
+  playOffset = 0; stopPlayback();
+  showFileInfo(buffer, { name, size });
+  await renderFinal();
+  drawWaveforms();
 }
 
 // Render final (cadena DSP offline) con antirrebote.
@@ -415,7 +422,7 @@ async function runRnnoise() {
   }
 }
 
-// ---------- Grabación ----------
+// ---------- Grabación en directo con RNNoise ----------
 async function listMics() {
   try {
     const devices = await navigator.mediaDevices.enumerateDevices();
@@ -424,34 +431,86 @@ async function listMics() {
   } catch { /* sin permiso aún */ }
 }
 
+async function ensureLiveMic() {
+  if (liveMic) return liveMic;
+  const ctx = ensureCtx();
+  liveMic = new LiveMic(ctx, {
+    onMeters: (m) => {
+      $('liveMeterIn').style.width = `${Math.min(100, m.inPeak * 100)}%`;
+      $('liveMeterOut').style.width = `${Math.min(100, m.outPeak * 100)}%`;
+      $('liveMeterInVal').textContent = fmtDb(db(m.inPeak));
+      $('liveMeterOutVal').textContent = fmtDb(db(m.outPeak));
+      const vadLed = $('liveVadLed');
+      if (m.vad === null || m.vad === undefined) {
+        vadLed.classList.remove('on');
+        $('liveVadText').textContent = 'RNNoise inactivo';
+      } else {
+        const voice = m.vad > 0.5;
+        vadLed.classList.toggle('on', voice);
+        $('liveVadText').textContent = voice ? 'Voz detectada' : 'Sin voz';
+      }
+    },
+    onStatus: (msg) => setStatus($('recStatus'), msg),
+  });
+  return liveMic;
+}
+
+// Si no se está grabando ni monitorizando, libera el micrófono.
+function maybeStopLiveSession() {
+  if (liveMic && liveMic.running && !liveMic.recording && !$('monitorToggle').checked) {
+    liveMic.stop();
+    setStatus($('recStatus'), 'Micrófono liberado.');
+  }
+}
+
 async function startRecording() {
   try {
-    const constraints = { audio: $('micSelect').value ? { deviceId: { exact: $('micSelect').value } } : true };
-    recStream = await navigator.mediaDevices.getUserMedia(constraints);
-    recChunks = [];
-    mediaRecorder = new MediaRecorder(recStream);
-    mediaRecorder.ondataavailable = (e) => { if (e.data.size) recChunks.push(e.data); };
-    mediaRecorder.onstop = async () => {
-      const blob = new Blob(recChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
-      const ctx = ensureCtx();
-      const decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
-      originalBuffer = decoded;
-      workingBuffer = cloneBuffer(ctx, decoded);
-      processedBuffer = null;
-      showFileInfo(decoded, { name: 'Grabación de micrófono', size: blob.size });
-      await renderFinal();
-      setStatus($('recStatus'), 'Grabación cargada en el editor.');
-      recStream.getTracks().forEach(t => t.stop());
-    };
-    mediaRecorder.start();
+    const mic = await ensureLiveMic();
+    const rnnoiseOn = $('liveRnnoiseToggle').checked;
+    await mic.start({ deviceId: $('micSelect').value || null, rnnoise: rnnoiseOn });
+    liveTake = null;
+    $('btnUseTake').style.display = 'none';
+    mic.startTake();
+    liveRecPaused = false;
     $('btnRecStart').disabled = true;
     $('btnRecPause').disabled = false;
+    $('btnRecPause').textContent = 'Pausa';
     $('btnRecStop').disabled = false;
-    setStatus($('recStatus'), 'Grabando…');
+    setStatus($('recStatus'), rnnoiseOn ? 'Grabando con RNNoise en directo…' : 'Grabando (señal sin procesar)…');
     await listMics();
   } catch (e) {
     setStatus($('recStatus'), `No se pudo acceder al micrófono: ${e.message}`);
   }
+}
+
+function stopRecording() {
+  if (!liveMic) return;
+  liveTake = liveMic.stopTake();
+  if (!$('monitorToggle').checked) liveMic.stop(); // libera el micro
+  $('btnRecStart').disabled = false;
+  $('btnRecPause').disabled = true;
+  $('btnRecPause').textContent = 'Pausa';
+  $('btnRecStop').disabled = true;
+  liveRecPaused = false;
+  if (liveTake && liveTake.duration > 0.1) {
+    $('btnUseTake').style.display = '';
+    setStatus($('recStatus'), `Toma guardada (${fmtTime(liveTake.duration)}). Pulsa «Usar esta toma» para cargarla en el editor.`);
+  } else {
+    liveTake = null;
+    setStatus($('recStatus'), 'La toma quedó vacía; no se guardó nada.');
+  }
+}
+
+async function useLiveTake() {
+  if (!liveTake) return;
+  const name = $('liveRnnoiseToggle').checked
+    ? 'Toma de micrófono (RNNoise en directo)'
+    : 'Toma de micrófono (sin procesar)';
+  await loadDecodedBuffer(liveTake, name, liveTake.length * 4);
+  liveTake = null;
+  $('btnUseTake').style.display = 'none';
+  setStatus($('recStatus'), 'Toma cargada en el editor. Ya puedes aplicar EQ, normalizar o exportarla.');
+  setStatus($('renderStatus'), 'Audio cargado y procesado con los ajustes actuales.');
 }
 
 // ---------- Presets ----------
@@ -580,36 +639,51 @@ function init() {
     setStatus($('renderStatus'), `Normalización aplicada (${mode === 'peak' ? 'pico a −1 dB' : 'sonoridad aprox. a ' + settings.targetLufs + ' LUFS'}): ${appliedDb.toFixed(1)} dB.`);
   });
 
-  // Grabación
+  // Grabación en directo (la toma guarda la señal procesada)
   $('btnRecStart').addEventListener('click', startRecording);
   $('btnRecPause').addEventListener('click', () => {
-    if (!mediaRecorder) return;
-    if (mediaRecorder.state === 'recording') { mediaRecorder.pause(); $('btnRecPause').textContent = 'Reanudar'; setStatus($('recStatus'), 'Grabación en pausa.'); }
-    else if (mediaRecorder.state === 'paused') { mediaRecorder.resume(); $('btnRecPause').textContent = 'Pausa'; setStatus($('recStatus'), 'Grabando…'); }
+    if (!liveMic || !liveMic.recording) return;
+    liveRecPaused = !liveRecPaused;
+    liveMic.pauseTake(liveRecPaused);
+    $('btnRecPause').textContent = liveRecPaused ? 'Reanudar' : 'Pausa';
+    setStatus($('recStatus'), liveRecPaused ? 'Grabación en pausa.' : 'Grabando…');
   });
-  $('btnRecStop').addEventListener('click', () => {
-    if (!mediaRecorder) return;
-    mediaRecorder.stop();
-    $('btnRecStart').disabled = false;
-    $('btnRecPause').disabled = true;
-    $('btnRecPause').textContent = 'Pausa';
-    $('btnRecStop').disabled = true;
-    setStatus($('recStatus'), 'Procesando grabación…');
-  });
-  $('monitorToggle').addEventListener('change', async (e) => {
-    if (e.target.checked) {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const ctx = ensureCtx();
-        const src = ctx.createMediaStreamSource(stream);
-        src.connect(analyser);
-        $('monitorToggle').dataset.stream = 'on';
-        setStatus($('recStatus'), 'Monitorización activa. Ojo: puede producir realimentación con altavoces; usa auriculares.');
-      } catch (err) { setStatus($('recStatus'), `No se pudo monitorizar: ${err.message}`); e.target.checked = false; }
+  $('btnRecStop').addEventListener('click', stopRecording);
+  $('btnUseTake').addEventListener('click', useLiveTake);
+  $('liveRnnoiseToggle').addEventListener('change', (e) => {
+    if (liveMic && liveMic.running) {
+      liveMic.setRnnoiseEnabled(e.target.checked);
     } else {
-      setStatus($('recStatus'), 'Monitorización desactivada.');
+      setStatus($('recStatus'), e.target.checked
+        ? 'RNNoise en directo se activará al grabar o monitorizar.'
+        : 'RNNoise en directo desactivado: la señal pasará sin procesar.');
     }
   });
+  $('monitorToggle').addEventListener('change', async (e) => {
+    const on = e.target.checked;
+    try {
+      if (on) {
+        const mic = await ensureLiveMic();
+        await mic.start({ deviceId: $('micSelect').value || null, rnnoise: $('liveRnnoiseToggle').checked });
+        mic.setMonitor(true);
+        setStatus($('recStatus'), 'Monitorización activa (escucha de control). Usa auriculares para evitar acoples.');
+      } else {
+        if (liveMic) liveMic.setMonitor(false);
+        maybeStopLiveSession();
+        if (!liveMic || !liveMic.running) setStatus($('recStatus'), 'Monitorización desactivada.');
+      }
+    } catch (err) {
+      setStatus($('recStatus'), `No se pudo monitorizar: ${err.message}`);
+      e.target.checked = false;
+    }
+  });
+  // Sin WebAssembly no hay RNNoise en directo: el interruptor queda
+  // desactivado y la grabación pasa sin procesar.
+  if (!rnnoiseSupported()) {
+    $('liveRnnoiseToggle').disabled = true;
+    $('liveRnnoiseToggle').checked = false;
+    $('liveRnnoiseState').textContent = 'Este navegador no soporta WebAssembly: RNNoise en directo no disponible.';
+  }
 
   // Presets
   $('btnPresetApply').addEventListener('click', () => applyPreset($('presetSelect').value));
